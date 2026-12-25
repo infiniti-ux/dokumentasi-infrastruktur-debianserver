@@ -2,21 +2,37 @@
 
 Repository: `dokumentasi-infrastruktur-debian-proxmox`
 
+<div align="center">
+
+![Proxmox](https://img.shields.io/badge/Proxmox-VE%209.2.2-E57000)
+![Debian](https://img.shields.io/badge/Debian-13-A81C07)
+![MikroTik](https://img.shields.io/badge/MikroTik-RouterOS-0D47A1)
+![Bind9](https://img.shields.io/badge/Bind9-DNS-16A34A)
+![Nginx](https://img.shields.io/badge/Nginx-HTTPS-009639)
+
+![MariaDB](https://img.shields.io/badge/MariaDB-Database-003545)
+![Postfix](https://img.shields.io/badge/Postfix-SMTP-F2B705)
+![Dovecot](https://img.shields.io/badge/Dovecot-IMAP-7C3AED)
+![Roundcube](https://img.shields.io/badge/Roundcube-Webmail-37C6D9)
+![Cacti](https://img.shields.io/badge/Cacti-SNMP-8B5E34)
+
+</div>
+
 Dokumen ini berisi sintaks setup singkat untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows. Hanya versi final yang bekerja yang ditulis: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
 
 ## Daftar Isi
 
 - [Inventaris Lab](#inventaris-lab)
 - [Topologi Jaringan](#topologi-jaringan)
-- [0. MikroTik RouterOS](#0-mikrotik-routeros)
-- [1. Proxmox Host](#1-proxmox-host)
-- [2. CT 200 Linux-GW — Forward + DNS](#2-ct-200-linux-gw--forward--dns)
-- [3. CT 201 Ansible — SSH Key](#3-ct-201-ansible--ssh-key)
-- [4. CT 203 Web — Nginx + HTTPS](#4-ct-203-web--nginx--https)
-- [5. CT 204 Database — MariaDB + Apache](#5-ct-204-database--mariadb--apache)
-- [6. CT 205 Mail — Postfix + Dovecot + Roundcube](#6-ct-205-mail--postfix--dovecot--roundcube)
-- [7. CT 202 Monitoring — Cacti + SNMP](#7-ct-202-monitoring--cacti--snmp)
-- [8. Akses Browser Windows via PVE](#8-akses-browser-windows-via-pve)
+- [I. MikroTik RouterOS](#i-mikrotik-routeros)
+- [II. Proxmox Host](#ii-proxmox-host)
+- [III. CT 200 Linux-GW Forward DNS](#iii-ct-200-linux-gw-forward-dns)
+- [IV. CT 201 Ansible SSH Key](#iv-ct-201-ansible-ssh-key)
+- [V. CT 203 Web Nginx HTTPS](#v-ct-203-web-nginx-https)
+- [VI. CT 204 Database MariaDB Apache](#vi-ct-204-database-mariadb-apache)
+- [VII. CT 205 Mail Postfix Dovecot Roundcube](#vii-ct-205-mail-postfix-dovecot-roundcube)
+- [VIII. CT 202 Monitoring Cacti SNMP](#viii-ct-202-monitoring-cacti-snmp)
+- [IX. Akses Browser Windows via PVE](#ix-akses-browser-windows-via-pve)
 - [Status Terakhir](#status-terakhir)
 
 ## Inventaris Lab
@@ -71,11 +87,11 @@ Garis putus-putus adalah jalur akses browser Windows ke ServerFarm lewat PVE. Ja
 | Segmen | Network | Gateway Segmen | Anggota | Bridge PVE |
 |---|---|---|---|---|
 | LAN rumah | `192.168.1.0/24` | `192.168.1.1` | Windows `192.168.1.5`, PVE `192.168.1.15` | `vmbr0` |
-| Transit CHR-GW | `10.0.2.0/30` | — | CHR `10.0.2.1`, Linux-GW `10.0.2.2` | Bridge transit |
+| Transit CHR-GW | `10.0.2.0/30` | - | CHR `10.0.2.1`, Linux-GW `10.0.2.2` | Bridge transit |
 | NOC / Monitoring | `10.0.3.0/29` | `10.0.3.1` Linux-GW | Ansible `10.0.3.2`, Monitoring `10.0.3.3` | Bridge NOC |
 | ServerFarm | `10.0.4.0/29` | `10.0.4.1` Linux-GW | Web `10.0.4.2`, Database `10.0.4.3`, Mail `10.0.4.4`, PVE sementara `10.0.4.6` | `vmbr4` |
 
-## 0. MikroTik RouterOS
+## I. MikroTik RouterOS
 
 Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
 
@@ -111,7 +127,7 @@ Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri.
 /routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
 ```
 
-## 1. Proxmox Host
+## II. Proxmox Host
 
 ```bash
 pct list
@@ -120,7 +136,7 @@ pct config 203 | grep net0
 
 Bridge terverifikasi: `vmbr0` untuk LAN rumah, `vmbr4` untuk ServerFarm.
 
-## 2. CT 200 Linux-GW — Forward + DNS
+## III. CT 200 Linux-GW Forward DNS
 
 ```bash
 nano /etc/sysctl.d/99-gw.conf
@@ -137,8 +153,8 @@ nano /etc/bind/db.securoserv.id
 
 ```text
 $TTL 3600
-@   IN SOA ns.securoserv.id. root.securoserv.id. ( 2026122001 7200 3600 1209600 3600 )
-    IN NS ns.securoserv.id.
+@   IN SOA ns root ( 2026122001 7200 3600 1209600 3600 )
+    IN NS ns
 ns  IN A 10.0.2.2
 web IN A 10.0.4.2
 db  IN A 10.0.4.3
@@ -158,7 +174,7 @@ systemctl restart bind9
 dig @localhost web.securoserv.id
 ```
 
-## 3. CT 201 Ansible — SSH Key
+## IV. CT 201 Ansible SSH Key
 
 ```bash
 ssh-keygen -t ed25519
@@ -181,7 +197,7 @@ PermitRootLogin yes
 systemctl restart ssh
 ```
 
-## 4. CT 203 Web — Nginx + HTTPS
+## V. CT 203 Web Nginx HTTPS
 
 ```bash
 apt install -y curl
@@ -203,7 +219,7 @@ nano /var/www/html/index.html
 curl -k -I https://web.securoserv.id
 ```
 
-## 5. CT 204 Database — MariaDB + Apache
+## VI. CT 204 Database MariaDB Apache
 
 ```bash
 systemctl enable --now apache2 mariadb
@@ -226,7 +242,7 @@ GRANT ALL ON roundcubemail.* TO 'roundcube'@'10.0.4.4';
 FLUSH PRIVILEGES;
 ```
 
-## 6. CT 205 Mail — Postfix + Dovecot + Roundcube
+## VII. CT 205 Mail Postfix Dovecot Roundcube
 
 ```bash
 useradd -m user1
@@ -297,7 +313,7 @@ printf 'Subject: Tes\n\nHalo user2\n' | sendmail user2@securoserv.id
 doveadm mailbox list -u user2
 ```
 
-## 7. CT 202 Monitoring — Cacti + SNMP
+## VIII. CT 202 Monitoring Cacti SNMP
 
 ```bash
 systemctl enable --now apache2 mariadb snmpd
@@ -344,7 +360,7 @@ cat /etc/cacti/debian.cnf
 runuser -u www-data -- php /usr/share/cacti/poller.php --force
 ```
 
-## 8. Akses Browser Windows via PVE
+## IX. Akses Browser Windows via PVE
 
 Bridge ServerFarm yang benar adalah `vmbr4`, bukan `vmbr2`. IP `10.0.4.6` di `vmbr2` bikin PVE jawab `Destination host unreachable`.
 
