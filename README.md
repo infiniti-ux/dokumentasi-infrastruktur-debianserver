@@ -1,9 +1,31 @@
-# Dokumentasi Infrastruktur Debian Server di proxmox dan berbasis dari soal LKS ITNSA dikmen sidoarjo tahun 2025
+<div align="center">
+
+# Dokumentasi Infrastruktur Debian Server di Proxmox dan Berbasis dari Soal LKS ITNSA Dikmen Sidoarjo Tahun 2025
+
+**Repository:** `dokumentasi-infrastruktur-debian-proxmox`
+
+![Proxmox](https://img.shields.io/badge/Proxmox-VE%209.2.2-E57000)
+![Debian](https://img.shields.io/badge/Debian-13-A81C07)
+![MikroTik](https://img.shields.io/badge/MikroTik-RouterOS-0D47A1)
+![Bind9](https://img.shields.io/badge/Bind9-DNS-16A34A)
+![Nginx](https://img.shields.io/badge/Nginx-HTTPS-009639)
+![MariaDB](https://img.shields.io/badge/MariaDB-Database-003545)
+![Postfix](https://img.shields.io/badge/Postfix-SMTP-F2B705)
+![Dovecot](https://img.shields.io/badge/Dovecot-IMAP-7C3AED)
+![Roundcube](https://img.shields.io/badge/Roundcube-Webmail-37C6D9)
+![Cacti](https://img.shields.io/badge/Cacti-SNMP-8B5E34)
+
+Panduan sintaks singkat dan bekerja untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows.
+
+</div>
 
 > [!NOTE]
-> File ini versi final yang bekerja. Versi panjang dan jalan buntu yang sudah dibuang sengaja tidak ditulis lagi: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
+> File ini hanya berisi versi final yang bekerja. Perintah panjang dan jalan buntu yang sudah dibuang sengaja tidak ditulis lagi: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
 
-## Daftar Isi
+> [!WARNING]
+> Repo ini berisi password lab asli `Rc2026!` di beberapa blok setup. Jadikan repo private dulu, atau ganti password menjadi placeholder sebelum repo dipublikasikan.
+
+## 📑 Daftar Isi
 
 - [Inventaris Lab](#inventaris-lab)
 - [0. MikroTik RouterOS](#0-mikrotik-routeros)
@@ -17,27 +39,25 @@
 - [8. Akses Browser Windows via PVE](#8-akses-browser-windows-via-pve)
 - [Status Terakhir](#status-terakhir)
 
-## Inventaris Lab
+## 🗂️ Inventaris Lab
 
 | ID | Host | IP | Peran | Status |
 |---:|---|---|---|---|
-| VM 100 | CHR-RouterBoard | upstream lab | RouterOS upstream/LAN | Berjalan |
-| VM 110 | CHR-Cloud | `10.0.2.1/30` transit | RouterOS cloud | Berjalan |
-| CT 200 | Linux-GW | `10.0.2.2/30`, `10.0.3.1/29`, `10.0.4.1/29` | Gateway + Bind9 DNS | Berjalan |
-| CT 201 | Ansible | `10.0.3.2/29` | Controller SSH/Ansible | Berjalan |
-| CT 202 | Monitoring | `10.0.3.3/29` | Cacti + SNMP client | Berjalan |
-| CT 203 | Web | `10.0.4.2/29` | Nginx HTTPS `web.securoserv.id` | Berjalan |
-| CT 204 | Database | `10.0.4.3/29` | MariaDB + Apache | Berjalan |
-| CT 205 | Mail | `10.0.4.4/29` | Postfix + Dovecot + Roundcube | Berjalan |
+| VM 100 | CHR-RouterBoard | upstream lab | RouterOS upstream/LAN | ✅ Berjalan |
+| VM 110 | CHR-Cloud | `10.0.2.1/30` transit | RouterOS cloud | ✅ Berjalan |
+| CT 200 | Linux-GW | `10.0.2.2/30`, `10.0.3.1/29`, `10.0.4.1/29` | Gateway + Bind9 DNS | ✅ Berjalan |
+| CT 201 | Ansible | `10.0.3.2/29` | Controller SSH/Ansible | ✅ Berjalan |
+| CT 202 | Monitoring | `10.0.3.3/29` | Cacti + SNMP client | ✅ Berjalan |
+| CT 203 | Web | `10.0.4.2/29` | Nginx HTTPS `web.securoserv.id` | ✅ Berjalan |
+| CT 204 | Database | `10.0.4.3/29` | MariaDB + Apache | ✅ Berjalan |
+| CT 205 | Mail | `10.0.4.4/29` | Postfix + Dovecot + Roundcube | ✅ Berjalan |
 
 Bridge PVE terverifikasi: `vmbr0` LAN rumah `192.168.1.15/24`, `vmbr4` ServerFarm `10.0.4.0/29`.
 
-Password lab yang sudah terpakai: `Rc2026!`
-
-## 0. MikroTik RouterOS
+## 0. 🛜 MikroTik RouterOS
 
 > [!WARNING]
-> Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab-mu sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
+> Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
 
 ### CHR-Cloud VM 110
 
@@ -71,14 +91,16 @@ Password lab yang sudah terpakai: `Rc2026!`
 /routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
 ```
 
-## 1. Proxmox Host
+## 1. 🖥️ Proxmox Host
 
 ```bash
 pct list
 pct config 203 | grep net0
 ```
 
-## 2. CT 200 Linux-GW — Forward + DNS
+Bridge terverifikasi: `vmbr0` untuk LAN rumah, `vmbr4` untuk ServerFarm.
+
+## 2. 🌐 CT 200 Linux-GW — Forward + DNS
 
 ```bash
 nano /etc/sysctl.d/99-gw.conf
@@ -116,7 +138,7 @@ systemctl restart bind9
 dig @localhost web.securoserv.id
 ```
 
-## 3. CT 201 Ansible — SSH Key
+## 3. 🔑 CT 201 Ansible — SSH Key
 
 ```bash
 ssh-keygen -t ed25519
@@ -139,7 +161,7 @@ PermitRootLogin yes
 systemctl restart ssh
 ```
 
-## 4. CT 203 Web — Nginx + HTTPS
+## 4. 🌍 CT 203 Web — Nginx + HTTPS
 
 ```bash
 apt install -y curl
@@ -161,7 +183,7 @@ nano /var/www/html/index.html
 curl -k -I https://web.securoserv.id
 ```
 
-## 5. CT 204 Database — MariaDB + Apache
+## 5. 🗄️ CT 204 Database — MariaDB + Apache
 
 ```bash
 systemctl enable --now apache2 mariadb
@@ -184,7 +206,7 @@ GRANT ALL ON roundcubemail.* TO 'roundcube'@'10.0.4.4';
 FLUSH PRIVILEGES;
 ```
 
-## 6. CT 205 Mail — Postfix + Dovecot + Roundcube
+## 6. ✉️ CT 205 Mail — Postfix + Dovecot + Roundcube
 
 ```bash
 useradd -m user1
@@ -256,7 +278,7 @@ printf 'Subject: Tes\n\nHalo user2\n' | sendmail user2@securoserv.id
 doveadm mailbox list -u user2
 ```
 
-## 7. CT 202 Monitoring — Cacti + SNMP
+## 7. 📈 CT 202 Monitoring — Cacti + SNMP
 
 ```bash
 systemctl enable --now apache2 mariadb snmpd
@@ -304,7 +326,7 @@ cat /etc/cacti/debian.cnf
 runuser -u www-data -- php /usr/share/cacti/poller.php --force
 ```
 
-## 8. Akses Browser Windows via PVE
+## 8. 🪟 Akses Browser Windows via PVE
 
 > [!IMPORTANT]
 > Bridge ServerFarm yang benar adalah `vmbr4`, bukan `vmbr2`. IP `10.0.4.6` di `vmbr2` bikin PVE jawab `Destination host unreachable`.
@@ -342,7 +364,7 @@ Entry di `C:\Windows\System32\drivers\etc\hosts`:
 > [!NOTE]
 > IP bridge PVE dan rute Gateway di atas masih sementara dari perintah `ip`. Jadikan permanen setelah tes ping dari Windows berhasil.
 
-## Status Terakhir
+## ✅ Status Terakhir
 
 - [x] DNS Bind9 `securoserv.id`
 - [x] Web Nginx HTTPS `web.securoserv.id`
