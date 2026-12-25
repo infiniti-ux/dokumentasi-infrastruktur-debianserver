@@ -1,2 +1,357 @@
-# dokumentasi-infrastruktur-debianserver
-Dokumentasi Infrastruktur Proxmox Debian berbasis dari soal LKS ITNSA tahun 2025
+# Dokumentasi Infrastruktur Debian Server di proxmox dan berbasis dari soal LKS ITNSA dikmen sidoarjo tahun 2025
+
+> [!NOTE]
+> File ini versi final yang bekerja. Versi panjang dan jalan buntu yang sudah dibuang sengaja tidak ditulis lagi: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
+
+## Daftar Isi
+
+- [Inventaris Lab](#inventaris-lab)
+- [0. MikroTik RouterOS](#0-mikrotik-routeros)
+- [1. Proxmox Host](#1-proxmox-host)
+- [2. CT 200 Linux-GW — Forward + DNS](#2-ct-200-linux-gw--forward--dns)
+- [3. CT 201 Ansible — SSH Key](#3-ct-201-ansible--ssh-key)
+- [4. CT 203 Web — Nginx + HTTPS](#4-ct-203-web--nginx--https)
+- [5. CT 204 Database — MariaDB + Apache](#5-ct-204-database--mariadb--apache)
+- [6. CT 205 Mail — Postfix + Dovecot + Roundcube](#6-ct-205-mail--postfix--dovecot--roundcube)
+- [7. CT 202 Monitoring — Cacti + SNMP](#7-ct-202-monitoring--cacti--snmp)
+- [8. Akses Browser Windows via PVE](#8-akses-browser-windows-via-pve)
+- [Status Terakhir](#status-terakhir)
+
+## Inventaris Lab
+
+| ID | Host | IP | Peran | Status |
+|---:|---|---|---|---|
+| VM 100 | CHR-RouterBoard | upstream lab | RouterOS upstream/LAN | Berjalan |
+| VM 110 | CHR-Cloud | `10.0.2.1/30` transit | RouterOS cloud | Berjalan |
+| CT 200 | Linux-GW | `10.0.2.2/30`, `10.0.3.1/29`, `10.0.4.1/29` | Gateway + Bind9 DNS | Berjalan |
+| CT 201 | Ansible | `10.0.3.2/29` | Controller SSH/Ansible | Berjalan |
+| CT 202 | Monitoring | `10.0.3.3/29` | Cacti + SNMP client | Berjalan |
+| CT 203 | Web | `10.0.4.2/29` | Nginx HTTPS `web.securoserv.id` | Berjalan |
+| CT 204 | Database | `10.0.4.3/29` | MariaDB + Apache | Berjalan |
+| CT 205 | Mail | `10.0.4.4/29` | Postfix + Dovecot + Roundcube | Berjalan |
+
+Bridge PVE terverifikasi: `vmbr0` LAN rumah `192.168.1.15/24`, `vmbr4` ServerFarm `10.0.4.0/29`.
+
+Password lab yang sudah terpakai: `Rc2026!`
+
+## 0. MikroTik RouterOS
+
+> [!WARNING]
+> Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab-mu sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
+
+### CHR-Cloud VM 110
+
+```text
+/interface ethernet set [find default-name=ether1] comment="Upstream"
+/interface ethernet set [find default-name=ether2] comment="Transit ke LinuxGW"
+/ip address add address=<IP_ETHER1_CHR> interface=ether1
+/ip address add address=10.0.2.1/30 interface=ether2
+/ip route add dst-address=0.0.0.0/0 gateway=<GATEWAY_ETHER1>
+/ip route add dst-address=10.0.3.0/29 gateway=10.0.2.2
+/ip route add dst-address=10.0.4.0/29 gateway=10.0.2.2
+/routing ospf instance add name=ospf-main version=2 router-id=10.0.2.1 redistribute=static disabled=no
+/routing ospf area add name=backbone instance=ospf-main area-id=0.0.0.0 disabled=no
+/routing ospf interface-template add interfaces=ether1 area=backbone
+/routing ospf interface-template add interfaces=ether2 area=backbone passive=yes
+```
+
+### CHR-RouterBoard VM 100
+
+```text
+/interface ethernet set [find default-name=ether2] comment="Server-Management"
+/ip address add address=<IP_ETHER2_RB> interface=ether2
+/ip address add address=192.168.15.1/24 interface=ether3
+/ip pool add name=pool-lan ranges=192.168.15.10-192.168.15.200
+/ip dhcp-server add name=dhcp-lan interface=ether3 address-pool=pool-lan lease-time=12h disabled=no
+/ip dhcp-server network add address=192.168.15.0/24 gateway=192.168.15.1 dns-server=10.0.3.1 domain=securoserv.id
+/routing ospf instance add name=ospf-main version=2 router-id=<IP_ETHER2_RB_TANPA_PREFIX> disabled=no
+/routing ospf area add name=backbone instance=ospf-main area-id=0.0.0.0 disabled=no
+/routing ospf area add name=area5 instance=ospf-main area-id=0.0.0.5 disabled=no
+/routing ospf interface-template add interfaces=ether2 area=backbone
+/routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
+```
+
+## 1. Proxmox Host
+
+```bash
+pct list
+pct config 203 | grep net0
+```
+
+## 2. CT 200 Linux-GW — Forward + DNS
+
+```bash
+nano /etc/sysctl.d/99-gw.conf
+```
+
+```text
+net.ipv4.ip_forward=1
+```
+
+```bash
+sysctl -p /etc/sysctl.d/99-gw.conf
+nano /etc/bind/db.securoserv.id
+```
+
+```text
+$TTL 3600
+@   IN SOA ns.securoserv.id. root.securoserv.id. ( 2026122001 7200 3600 1209600 3600 )
+    IN NS ns.securoserv.id.
+ns  IN A 10.0.2.2
+web IN A 10.0.4.2
+db  IN A 10.0.4.3
+mail IN A 10.0.4.4
+```
+
+```bash
+nano /etc/bind/named.conf.local
+```
+
+```text
+zone "securoserv.id" { type master; file "/etc/bind/db.securoserv.id"; };
+```
+
+```bash
+systemctl restart bind9
+dig @localhost web.securoserv.id
+```
+
+## 3. CT 201 Ansible — SSH Key
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id root@10.0.4.2
+ssh-copy-id root@10.0.4.3
+ssh-copy-id root@10.0.4.4
+```
+
+Kalau root login ditolak di CT tujuan, buat drop-in berikut lalu restart SSH:
+
+```bash
+nano /etc/ssh/sshd_config.d/99-root.conf
+```
+
+```text
+PermitRootLogin yes
+```
+
+```bash
+systemctl restart ssh
+```
+
+## 4. CT 203 Web — Nginx + HTTPS
+
+```bash
+apt install -y curl
+systemctl enable --now nginx
+nano /etc/nginx/sites-available/web
+```
+
+```text
+server { listen 80; server_name web.securoserv.id; return 301 https://$host$request_uri; }
+server { listen 443 ssl; server_name web.securoserv.id; root /var/www/html; index index.html; ssl_certificate /etc/ssl/certs/web.crt; ssl_certificate_key /etc/ssl/private/web.key; }
+```
+
+```bash
+openssl req -x509 -nodes -days 3650 -newkey rsa:2048 -keyout /etc/ssl/private/web.key -out /etc/ssl/certs/web.crt -subj "/CN=web.securoserv.id"
+ln -s /etc/nginx/sites-available/web /etc/nginx/sites-enabled/
+nginx -t
+systemctl restart nginx
+nano /var/www/html/index.html
+curl -k -I https://web.securoserv.id
+```
+
+## 5. CT 204 Database — MariaDB + Apache
+
+```bash
+systemctl enable --now apache2 mariadb
+nano /etc/mysql/mariadb.conf.d/50-server.cnf
+```
+
+```text
+bind-address = 0.0.0.0
+```
+
+```bash
+systemctl restart mariadb
+mysql -u root
+```
+
+```sql
+CREATE DATABASE roundcubemail;
+CREATE USER 'roundcube'@'10.0.4.4' IDENTIFIED BY 'Rc2026!';
+GRANT ALL ON roundcubemail.* TO 'roundcube'@'10.0.4.4';
+FLUSH PRIVILEGES;
+```
+
+## 6. CT 205 Mail — Postfix + Dovecot + Roundcube
+
+```bash
+useradd -m user1
+useradd -m user2
+passwd user1
+passwd user2
+nano /etc/postfix/main.cf
+```
+
+Nilai final terverifikasi di `main.cf`:
+
+```text
+myhostname = mail.securoserv.id
+mydomain = securoserv.id
+mydestination = $myhostname, securoserv.id, localhost.$mydomain, localhost
+mynetworks = 127.0.0.0/8 10.0.0.0/16
+inet_interfaces = all
+mailbox_size_limit = 0
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = yes
+smtpd_sasl_security_options = noanonymous
+```
+
+> [!WARNING]
+> Dovecot 2.4 menolak setting lama versi 2.3. Jangan pakai `disable_plaintext_auth`, `mail_location` global, atau `location` di dalam namespace. Cukup default Debian, lalu dua edit ini:
+>
+> - `/etc/dovecot/conf.d/10-ssl.conf` → `ssl = no`
+> - `/etc/dovecot/conf.d/10-auth.conf` → uncomment `auth_allow_cleartext = yes`
+
+```bash
+systemctl enable --now postfix dovecot
+systemctl restart dovecot
+doveadm user user2
+```
+
+Dialog installer Roundcube: webserver `apache2` Enter, database dbconfig pilih `No` Enter.
+
+```bash
+apt install -y roundcube roundcube-mysql
+mysql -h 10.0.4.3 -u roundcube -p roundcubemail < /usr/share/roundcube/SQL/mysql.initial.sql
+nano /etc/roundcube/config.inc.php
+```
+
+Paling bawah file, cuma 2 baris. `des_key` sudah digenerate paket, tidak usah diset:
+
+```text
+$config['db_dsnw'] = 'mysql://roundcube:Rc2026!@10.0.4.3/roundcubemail';
+$config['smtp_host'] = 'localhost:25';
+```
+
+```bash
+nano /etc/apache2/conf-enabled/roundcube.conf
+a2enconf roundcube
+systemctl restart apache2
+curl -I http://localhost/roundcube/
+```
+
+Hapus `#` di depan baris Alias berikut di file Apache di atas:
+
+```text
+Alias /roundcube /var/lib/roundcube/public_html
+```
+
+Tes kirim lokal:
+
+```bash
+printf 'Subject: Tes\n\nHalo user2\n' | sendmail user2@securoserv.id
+doveadm mailbox list -u user2
+```
+
+## 7. CT 202 Monitoring — Cacti + SNMP
+
+```bash
+systemctl enable --now apache2 mariadb snmpd
+curl -I http://localhost/cacti/
+```
+
+> [!TIP]
+> Pola snmpd target ini sudah beres di Web CT 203. Ulangi persis untuk DB, Mail, Gateway.
+>
+> 1. `apt install -y snmpd`
+> 2. `nano /etc/snmp/snmpd.conf` → dua baris paling atas:
+>
+> ```text
+> agentAddress udp:161
+> rocommunity public
+> ```
+>
+> 3. Simpan `Ctrl+O` → Enter → `Ctrl+X`
+> 4. `grep -n agentAddress /etc/snmp/snmpd.conf` → catat baris `127.0.0.1,[::1]` bawaan
+> 5. Nano lagi: `Ctrl+_` ke nomor baris itu, `Ctrl+K` hapus barisnya, simpan lagi
+> 6. `systemctl restart snmpd`
+
+Tes dari CT 202 Monitoring. Pakai angka OID, jangan nama `system`:
+
+```bash
+snmpwalk -v 2c -c public 10.0.4.2 .1.3.6.1.2.1.1
+snmpwalk -v 2c -c public 10.0.4.3 .1.3.6.1.2.1.1
+snmpwalk -v 2c -c public 10.0.4.4 .1.3.6.1.2.1.1
+snmpwalk -v 2c -c public 10.0.4.1 .1.3.6.1.2.1.1
+```
+
+Wizard Cacti:
+
+1. Buka `http://10.0.3.3/cacti/` di browser, login `admin` / `admin`, ganti password.
+2. Pilih **New Installation**, database host `localhost`. Nama database, user, dan password dari perintah berikut:
+
+```bash
+cat /etc/cacti/debian.cnf
+```
+
+3. **Console → Devices → Add**: `10.0.4.2` Web, `10.0.4.3` DB, `10.0.4.4` Mail, `10.0.4.1` Gateway. SNMP `2c`, community `public`, template **Generic SNMP Device** / **Linux Device**, lalu **Create Graphs**.
+4. Tes poller paksa:
+
+```bash
+runuser -u www-data -- php /usr/share/cacti/poller.php --force
+```
+
+## 8. Akses Browser Windows via PVE
+
+> [!IMPORTANT]
+> Bridge ServerFarm yang benar adalah `vmbr4`, bukan `vmbr2`. IP `10.0.4.6` di `vmbr2` bikin PVE jawab `Destination host unreachable`.
+
+Di PVE host shell:
+
+```bash
+ip addr del 10.0.4.6/29 dev vmbr2
+ip addr add 10.0.4.6/29 dev vmbr4
+sysctl -w net.ipv4.ip_forward=1
+ip route get 10.0.4.2
+```
+
+Di CT 200 Gateway:
+
+```bash
+ip route add 192.168.1.0/24 via 10.0.4.6
+```
+
+Di Windows CMD Administrator:
+
+```text
+route add -p 10.0.4.0 mask 255.255.255.248 192.168.1.15
+ipconfig /flushdns
+ping web.securoserv.id
+```
+
+Entry di `C:\Windows\System32\drivers\etc\hosts`:
+
+```text
+10.0.4.2 web.securoserv.id
+10.0.4.4 mail.securoserv.id
+```
+
+> [!NOTE]
+> IP bridge PVE dan rute Gateway di atas masih sementara dari perintah `ip`. Jadikan permanen setelah tes ping dari Windows berhasil.
+
+## Status Terakhir
+
+- [x] DNS Bind9 `securoserv.id`
+- [x] Web Nginx HTTPS `web.securoserv.id`
+- [x] Database MariaDB + database `roundcubemail`
+- [x] Mail Postfix + Dovecot system user, `INBOX` keluar
+- [x] Roundcube server-side `200 OK` dari localhost
+- [x] Cacti web `200 OK` dari localhost CT 202
+- [x] SNMP Web CT 203, `sysDescr` Linux keluar
+- [ ] SNMP DB, Mail, Gateway: pola Web belum diulang
+- [ ] Wizard Cacti dan tambah device
+- [ ] Tes ping Windows setelah IP PVE dipindah ke `vmbr4`
+- [ ] Persistensi IP bridge PVE dan rute Gateway
