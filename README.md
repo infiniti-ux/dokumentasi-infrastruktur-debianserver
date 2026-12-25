@@ -1,33 +1,13 @@
-<div align="center">
-
 # Dokumentasi Infrastruktur Debian Server di Proxmox dan Berbasis dari Soal LKS ITNSA Dikmen Sidoarjo Tahun 2025
 
-**Repository:** `dokumentasi-infrastruktur-debian-proxmox`
+Repository: `dokumentasi-infrastruktur-debian-proxmox`
 
-![Proxmox](https://img.shields.io/badge/Proxmox-VE%209.2.2-E57000)
-![Debian](https://img.shields.io/badge/Debian-13-A81C07)
-![MikroTik](https://img.shields.io/badge/MikroTik-RouterOS-0D47A1)
-![Bind9](https://img.shields.io/badge/Bind9-DNS-16A34A)
-![Nginx](https://img.shields.io/badge/Nginx-HTTPS-009639)
-![MariaDB](https://img.shields.io/badge/MariaDB-Database-003545)
-![Postfix](https://img.shields.io/badge/Postfix-SMTP-F2B705)
-![Dovecot](https://img.shields.io/badge/Dovecot-IMAP-7C3AED)
-![Roundcube](https://img.shields.io/badge/Roundcube-Webmail-37C6D9)
-![Cacti](https://img.shields.io/badge/Cacti-SNMP-8B5E34)
+Dokumen ini berisi sintaks setup singkat untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows. Hanya versi final yang bekerja yang ditulis: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
 
-Panduan sintaks singkat dan bekerja untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows.
-
-</div>
-
-> [!NOTE]
-> File ini hanya berisi versi final yang bekerja. Perintah panjang dan jalan buntu yang sudah dibuang sengaja tidak ditulis lagi: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
-
-> [!WARNING]
-> Repo ini berisi password lab asli `Rc2026!` di beberapa blok setup. Jadikan repo private dulu, atau ganti password menjadi placeholder sebelum repo dipublikasikan.
-
-## 📑 Daftar Isi
+## Daftar Isi
 
 - [Inventaris Lab](#inventaris-lab)
+- [Topologi Jaringan](#topologi-jaringan)
 - [0. MikroTik RouterOS](#0-mikrotik-routeros)
 - [1. Proxmox Host](#1-proxmox-host)
 - [2. CT 200 Linux-GW — Forward + DNS](#2-ct-200-linux-gw--forward--dns)
@@ -39,25 +19,65 @@ Panduan sintaks singkat dan bekerja untuk membangun lab infrastruktur server Deb
 - [8. Akses Browser Windows via PVE](#8-akses-browser-windows-via-pve)
 - [Status Terakhir](#status-terakhir)
 
-## 🗂️ Inventaris Lab
+## Inventaris Lab
 
 | ID | Host | IP | Peran | Status |
 |---:|---|---|---|---|
-| VM 100 | CHR-RouterBoard | upstream lab | RouterOS upstream/LAN | ✅ Berjalan |
-| VM 110 | CHR-Cloud | `10.0.2.1/30` transit | RouterOS cloud | ✅ Berjalan |
-| CT 200 | Linux-GW | `10.0.2.2/30`, `10.0.3.1/29`, `10.0.4.1/29` | Gateway + Bind9 DNS | ✅ Berjalan |
-| CT 201 | Ansible | `10.0.3.2/29` | Controller SSH/Ansible | ✅ Berjalan |
-| CT 202 | Monitoring | `10.0.3.3/29` | Cacti + SNMP client | ✅ Berjalan |
-| CT 203 | Web | `10.0.4.2/29` | Nginx HTTPS `web.securoserv.id` | ✅ Berjalan |
-| CT 204 | Database | `10.0.4.3/29` | MariaDB + Apache | ✅ Berjalan |
-| CT 205 | Mail | `10.0.4.4/29` | Postfix + Dovecot + Roundcube | ✅ Berjalan |
+| VM 100 | CHR-RouterBoard | upstream lab | RouterOS upstream/LAN | Berjalan |
+| VM 110 | CHR-Cloud | `10.0.2.1/30` transit | RouterOS cloud | Berjalan |
+| CT 200 | Linux-GW | `10.0.2.2/30`, `10.0.3.1/29`, `10.0.4.1/29` | Gateway + Bind9 DNS | Berjalan |
+| CT 201 | Ansible | `10.0.3.2/29` | Controller SSH/Ansible | Berjalan |
+| CT 202 | Monitoring | `10.0.3.3/29` | Cacti + SNMP client | Berjalan |
+| CT 203 | Web | `10.0.4.2/29` | Nginx HTTPS `web.securoserv.id` | Berjalan |
+| CT 204 | Database | `10.0.4.3/29` | MariaDB + Apache | Berjalan |
+| CT 205 | Mail | `10.0.4.4/29` | Postfix + Dovecot + Roundcube | Berjalan |
 
 Bridge PVE terverifikasi: `vmbr0` LAN rumah `192.168.1.15/24`, `vmbr4` ServerFarm `10.0.4.0/29`.
 
-## 0. 🛜 MikroTik RouterOS
+Password lab yang sudah terpakai: `Rc2026!`
 
-> [!WARNING]
-> Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
+## Topologi Jaringan
+
+```mermaid
+flowchart TD
+    INET["Internet / Router Rumah<br/>192.168.1.1"]
+    WIN["Windows Laptop<br/>192.168.1.5"]
+    PVE["PVE Host<br/>192.168.1.15 via vmbr0<br/>IP bridge ServerFarm 10.0.4.6"]
+    RB["VM100 CHR-RouterBoard<br/>RouterOS upstream / LAN"]
+    CHR["VM110 CHR-Cloud<br/>ether1 upstream<br/>ether2 transit 10.0.2.1/30"]
+    GW["CT200 Linux-GW<br/>eth0 10.0.2.2/30<br/>net1 10.0.3.1/29<br/>net2 10.0.4.1/29 via vmbr4"]
+    ANS["CT201 Ansible<br/>10.0.3.2"]
+    MON["CT202 Monitoring Cacti<br/>10.0.3.3"]
+    WEB["CT203 Web<br/>10.0.4.2"]
+    DB["CT204 Database<br/>10.0.4.3"]
+    MAIL["CT205 Mail<br/>10.0.4.4"]
+
+    INET --> WIN
+    INET --> PVE
+    PVE --> RB
+    RB --> CHR
+    CHR -->|"Transit 10.0.2.0/30"| GW
+    GW -->|"NOC 10.0.3.0/29"| ANS
+    GW --> MON
+    GW -->|"ServerFarm 10.0.4.0/29 via vmbr4"| WEB
+    GW --> DB
+    GW --> MAIL
+    WIN -.->|"route 10.0.4.0/29 via PVE"| PVE
+    PVE -.->|"vmbr4 10.0.4.6"| WEB
+```
+
+Garis putus-putus adalah jalur akses browser Windows ke ServerFarm lewat PVE. Jalur utama antar segmen lab tetap lewat Gateway CT 200.
+
+| Segmen | Network | Gateway Segmen | Anggota | Bridge PVE |
+|---|---|---|---|---|
+| LAN rumah | `192.168.1.0/24` | `192.168.1.1` | Windows `192.168.1.5`, PVE `192.168.1.15` | `vmbr0` |
+| Transit CHR-GW | `10.0.2.0/30` | — | CHR `10.0.2.1`, Linux-GW `10.0.2.2` | Bridge transit |
+| NOC / Monitoring | `10.0.3.0/29` | `10.0.3.1` Linux-GW | Ansible `10.0.3.2`, Monitoring `10.0.3.3` | Bridge NOC |
+| ServerFarm | `10.0.4.0/29` | `10.0.4.1` Linux-GW | Web `10.0.4.2`, Database `10.0.4.3`, Mail `10.0.4.4`, PVE sementara `10.0.4.6` | `vmbr4` |
+
+## 0. MikroTik RouterOS
+
+Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
 
 ### CHR-Cloud VM 110
 
@@ -91,7 +111,7 @@ Bridge PVE terverifikasi: `vmbr0` LAN rumah `192.168.1.15/24`, `vmbr4` ServerFar
 /routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
 ```
 
-## 1. 🖥️ Proxmox Host
+## 1. Proxmox Host
 
 ```bash
 pct list
@@ -100,7 +120,7 @@ pct config 203 | grep net0
 
 Bridge terverifikasi: `vmbr0` untuk LAN rumah, `vmbr4` untuk ServerFarm.
 
-## 2. 🌐 CT 200 Linux-GW — Forward + DNS
+## 2. CT 200 Linux-GW — Forward + DNS
 
 ```bash
 nano /etc/sysctl.d/99-gw.conf
@@ -138,7 +158,7 @@ systemctl restart bind9
 dig @localhost web.securoserv.id
 ```
 
-## 3. 🔑 CT 201 Ansible — SSH Key
+## 3. CT 201 Ansible — SSH Key
 
 ```bash
 ssh-keygen -t ed25519
@@ -161,7 +181,7 @@ PermitRootLogin yes
 systemctl restart ssh
 ```
 
-## 4. 🌍 CT 203 Web — Nginx + HTTPS
+## 4. CT 203 Web — Nginx + HTTPS
 
 ```bash
 apt install -y curl
@@ -183,7 +203,7 @@ nano /var/www/html/index.html
 curl -k -I https://web.securoserv.id
 ```
 
-## 5. 🗄️ CT 204 Database — MariaDB + Apache
+## 5. CT 204 Database — MariaDB + Apache
 
 ```bash
 systemctl enable --now apache2 mariadb
@@ -206,7 +226,7 @@ GRANT ALL ON roundcubemail.* TO 'roundcube'@'10.0.4.4';
 FLUSH PRIVILEGES;
 ```
 
-## 6. ✉️ CT 205 Mail — Postfix + Dovecot + Roundcube
+## 6. CT 205 Mail — Postfix + Dovecot + Roundcube
 
 ```bash
 useradd -m user1
@@ -231,11 +251,10 @@ smtpd_sasl_auth_enable = yes
 smtpd_sasl_security_options = noanonymous
 ```
 
-> [!WARNING]
-> Dovecot 2.4 menolak setting lama versi 2.3. Jangan pakai `disable_plaintext_auth`, `mail_location` global, atau `location` di dalam namespace. Cukup default Debian, lalu dua edit ini:
->
-> - `/etc/dovecot/conf.d/10-ssl.conf` → `ssl = no`
-> - `/etc/dovecot/conf.d/10-auth.conf` → uncomment `auth_allow_cleartext = yes`
+Dovecot 2.4 menolak setting lama versi 2.3. Jangan pakai `disable_plaintext_auth`, `mail_location` global, atau `location` di dalam namespace. Cukup default Debian, lalu dua edit ini:
+
+- `/etc/dovecot/conf.d/10-ssl.conf` → `ssl = no`
+- `/etc/dovecot/conf.d/10-auth.conf` → uncomment `auth_allow_cleartext = yes`
 
 ```bash
 systemctl enable --now postfix dovecot
@@ -278,28 +297,27 @@ printf 'Subject: Tes\n\nHalo user2\n' | sendmail user2@securoserv.id
 doveadm mailbox list -u user2
 ```
 
-## 7. 📈 CT 202 Monitoring — Cacti + SNMP
+## 7. CT 202 Monitoring — Cacti + SNMP
 
 ```bash
 systemctl enable --now apache2 mariadb snmpd
 curl -I http://localhost/cacti/
 ```
 
-> [!TIP]
-> Pola snmpd target ini sudah beres di Web CT 203. Ulangi persis untuk DB, Mail, Gateway.
->
-> 1. `apt install -y snmpd`
-> 2. `nano /etc/snmp/snmpd.conf` → dua baris paling atas:
->
-> ```text
-> agentAddress udp:161
-> rocommunity public
-> ```
->
-> 3. Simpan `Ctrl+O` → Enter → `Ctrl+X`
-> 4. `grep -n agentAddress /etc/snmp/snmpd.conf` → catat baris `127.0.0.1,[::1]` bawaan
-> 5. Nano lagi: `Ctrl+_` ke nomor baris itu, `Ctrl+K` hapus barisnya, simpan lagi
-> 6. `systemctl restart snmpd`
+Pola snmpd target ini sudah beres di Web CT 203. Ulangi persis untuk DB, Mail, Gateway:
+
+1. `apt install -y snmpd`
+2. `nano /etc/snmp/snmpd.conf` → dua baris paling atas:
+
+```text
+agentAddress udp:161
+rocommunity public
+```
+
+3. Simpan `Ctrl+O` → Enter → `Ctrl+X`
+4. `grep -n agentAddress /etc/snmp/snmpd.conf` → catat baris `127.0.0.1,[::1]` bawaan
+5. Nano lagi: `Ctrl+_` ke nomor baris itu, `Ctrl+K` hapus barisnya, simpan lagi
+6. `systemctl restart snmpd`
 
 Tes dari CT 202 Monitoring. Pakai angka OID, jangan nama `system`:
 
@@ -326,10 +344,9 @@ cat /etc/cacti/debian.cnf
 runuser -u www-data -- php /usr/share/cacti/poller.php --force
 ```
 
-## 8. 🪟 Akses Browser Windows via PVE
+## 8. Akses Browser Windows via PVE
 
-> [!IMPORTANT]
-> Bridge ServerFarm yang benar adalah `vmbr4`, bukan `vmbr2`. IP `10.0.4.6` di `vmbr2` bikin PVE jawab `Destination host unreachable`.
+Bridge ServerFarm yang benar adalah `vmbr4`, bukan `vmbr2`. IP `10.0.4.6` di `vmbr2` bikin PVE jawab `Destination host unreachable`.
 
 Di PVE host shell:
 
@@ -361,10 +378,9 @@ Entry di `C:\Windows\System32\drivers\etc\hosts`:
 10.0.4.4 mail.securoserv.id
 ```
 
-> [!NOTE]
-> IP bridge PVE dan rute Gateway di atas masih sementara dari perintah `ip`. Jadikan permanen setelah tes ping dari Windows berhasil.
+IP bridge PVE dan rute Gateway di atas masih sementara dari perintah `ip`. Jadikan permanen setelah tes ping dari Windows berhasil.
 
-## ✅ Status Terakhir
+## Status Terakhir
 
 - [x] DNS Bind9 `securoserv.id`
 - [x] Web Nginx HTTPS `web.securoserv.id`
