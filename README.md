@@ -18,7 +18,7 @@ Repository: `dokumentasi-infrastruktur-debian-proxmox`
 
 </div>
 
-Dokumen ini berisi sintaks setup singkat untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows. Hanya versi final yang bekerja yang ditulis: tidak ada `echo`, tidak ada file seed debconf, config Roundcube cuma 2 baris, dan setting Dovecot lama versi 2.3 tidak dipakai.
+Dokumen ini berisi sintaks setup singkat untuk membangun lab infrastruktur server Debian di atas Proxmox VE, mulai dari MikroTik, DNS, Web, Database, Mail, Monitoring SNMP, sampai akses browser Windows.
 
 ## Daftar Isi
 
@@ -93,7 +93,7 @@ Garis putus-putus adalah jalur akses browser Windows ke ServerFarm lewat PVE. Ja
 
 ## I. MikroTik RouterOS
 
-Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.0/29`: RouterBoard ether2 `10.0.0.1/29`, CHR ether1 `10.0.0.3/29`, gateway CHR `10.0.0.1`. Jalur internet CT buat apt: semua CT default ke CT200, CT200 forward ke CHR, CHR default ke RouterBoard, RouterBoard keluar lewat ether1 DHCP dari router rumah `192.168.1.1` dengan satu NAT masquerade. DHCP client bikin IP ether1 dan default route RouterBoard dapat otomatis, jadi tidak ada IP upstream yang perlu diketik manual.
+Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.0/29`: RouterBoard ether2 `10.0.0.1/29`, CHR ether1 `10.0.0.3/29`, gateway CHR `10.0.0.1`. Akses WinBox dan internet rumah diatur di subbagian WinBox dan Internet Rumah setelah blok RouterBoard.
 
 ### CHR-Cloud VM 110
 
@@ -115,7 +115,6 @@ Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.
 
 ```text
 /interface ethernet set [find default-name=ether1] comment="WAN ke Router Rumah"
-/ip dhcp-client add interface=ether1 disabled=no
 /interface ethernet set [find default-name=ether2] comment="Server-Management"
 /ip address add address=10.0.0.1/29 interface=ether2
 /ip address add address=192.168.15.1/24 interface=ether3
@@ -129,7 +128,11 @@ Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.
 /routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
 ```
 
-NAT RouterBoard disetel lewat WinBox dari Windows, bukan CLI. Buka WinBox, connect ke RouterBoard, lalu menu IP > Firewall > NAT > Add. Isi Chain `srcnat`, Out. Interface `ether1`, tab Action pilih `masquerade`, Apply, OK. MikroTik CHR dan RouterBoard diakses dari Windows pakai WinBox ke IP management masing masing, CHR `10.0.0.3` dan RouterBoard `10.0.0.1`.
+### WinBox dan Internet Rumah
+
+1. Buka WinBox dari Windows, connect ke RouterBoard `10.0.0.1` dan CHR `10.0.0.3` dari tab Neighbors atau langsung pakai IP management itu.
+2. Di RouterBoard: IP > DHCP Client > Add, Interface `ether1`, OK.
+3. Di RouterBoard: IP > Firewall > NAT > Add, Chain `srcnat`, Out. Interface `ether1`, tab Action `masquerade`, Apply, OK.
 
 ## II. Proxmox Host
 
@@ -271,8 +274,6 @@ smtpd_sasl_auth_enable = yes
 smtpd_sasl_security_options = noanonymous
 ```
 
-Dovecot 2.4 menolak setting lama versi 2.3. Jangan pakai `disable_plaintext_auth`, `mail_location` global, atau `location` di dalam namespace. Cukup default Debian, lalu dua edit ini:
-
 - `/etc/dovecot/conf.d/10-ssl.conf` → `ssl = no`
 - `/etc/dovecot/conf.d/10-auth.conf` → uncomment `auth_allow_cleartext = yes`
 
@@ -290,7 +291,7 @@ mysql -h 10.0.4.3 -u roundcube -p roundcubemail < /usr/share/roundcube/SQL/mysql
 nano /etc/roundcube/config.inc.php
 ```
 
-Paling bawah file, cuma 2 baris. `des_key` sudah digenerate paket, tidak usah diset:
+Paling bawah file, tambahkan:
 
 ```text
 $config['db_dsnw'] = 'mysql://roundcube:Rc2026!@10.0.4.3/roundcubemail';
