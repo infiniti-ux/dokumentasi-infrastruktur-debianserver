@@ -93,16 +93,16 @@ Garis putus-putus adalah jalur akses browser Windows ke ServerFarm lewat PVE. Ja
 
 ## I. MikroTik RouterOS
 
-Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri. Segmen personal di bawah ini sudah diganti ke `10.0.x`.
+Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.0/29`: RouterBoard ether2 `10.0.0.1/29`, CHR ether1 `10.0.0.3/29`, gateway CHR `10.0.0.1`. Jalur internet CT buat apt: semua CT default ke CT200, CT200 forward ke CHR, CHR default ke RouterBoard, RouterBoard keluar lewat ether1 DHCP dari router rumah `192.168.1.1` dengan satu NAT masquerade. DHCP client bikin IP ether1 dan default route RouterBoard dapat otomatis, jadi tidak ada IP upstream yang perlu diketik manual.
 
 ### CHR-Cloud VM 110
 
 ```text
-/interface ethernet set [find default-name=ether1] comment="Upstream"
+/interface ethernet set [find default-name=ether1] comment="Cloud ke RouterBoard"
 /interface ethernet set [find default-name=ether2] comment="Transit ke LinuxGW"
-/ip address add address=<IP_ETHER1_CHR> interface=ether1
+/ip address add address=10.0.0.3/29 interface=ether1
 /ip address add address=10.0.2.1/30 interface=ether2
-/ip route add dst-address=0.0.0.0/0 gateway=<GATEWAY_ETHER1>
+/ip route add dst-address=0.0.0.0/0 gateway=10.0.0.1
 /ip route add dst-address=10.0.3.0/29 gateway=10.0.2.2
 /ip route add dst-address=10.0.4.0/29 gateway=10.0.2.2
 /routing ospf instance add name=ospf-main version=2 router-id=10.0.2.1 redistribute=static disabled=no
@@ -114,18 +114,22 @@ Baris ether1/upstream yang ditandai `<...>` wajib diisi nilai fisik lab sendiri.
 ### CHR-RouterBoard VM 100
 
 ```text
+/interface ethernet set [find default-name=ether1] comment="WAN ke Router Rumah"
+/ip dhcp-client add interface=ether1 disabled=no
 /interface ethernet set [find default-name=ether2] comment="Server-Management"
-/ip address add address=<IP_ETHER2_RB> interface=ether2
+/ip address add address=10.0.0.1/29 interface=ether2
 /ip address add address=192.168.15.1/24 interface=ether3
 /ip pool add name=pool-lan ranges=192.168.15.10-192.168.15.200
 /ip dhcp-server add name=dhcp-lan interface=ether3 address-pool=pool-lan lease-time=12h disabled=no
 /ip dhcp-server network add address=192.168.15.0/24 gateway=192.168.15.1 dns-server=10.0.3.1 domain=securoserv.id
-/routing ospf instance add name=ospf-main version=2 router-id=<IP_ETHER2_RB_TANPA_PREFIX> disabled=no
+/routing ospf instance add name=ospf-main version=2 router-id=10.0.0.1 disabled=no
 /routing ospf area add name=backbone instance=ospf-main area-id=0.0.0.0 disabled=no
 /routing ospf area add name=area5 instance=ospf-main area-id=0.0.0.5 disabled=no
 /routing ospf interface-template add interfaces=ether2 area=backbone
 /routing ospf interface-template add interfaces=ether3 area=area5 passive=yes
 ```
+
+NAT RouterBoard disetel lewat WinBox dari Windows, bukan CLI. Buka WinBox, connect ke RouterBoard, lalu menu IP > Firewall > NAT > Add. Isi Chain `srcnat`, Out. Interface `ether1`, tab Action pilih `masquerade`, Apply, OK. MikroTik CHR dan RouterBoard diakses dari Windows pakai WinBox ke IP management masing masing, CHR `10.0.0.3` dan RouterBoard `10.0.0.1`.
 
 ## II. Proxmox Host
 
