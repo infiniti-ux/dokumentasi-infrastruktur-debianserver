@@ -130,47 +130,47 @@ Segmen management mengikuti tabel PDF dan disesuaikan ke skema personal `10.0.0.
 
 ### WinBox dan Internet Rumah
 
-Internet rumah: network device VM100 ether1 tempel ke `vmbr0`. Ether1 RouterBoard pakai DHCP client dari router rumah `192.168.1.1`, dapat IP rumah dan default route otomatis. NAT RouterBoard chain `srcnat` keluar `ether1` action `masquerade`.
+Internet rumah: perangkat jaringan VM100 ether1 tempel ke `vmbr0`. Ether1 RouterBoard memakai DHCP client dari router rumah `192.168.1.1`, mendapat IP rumah dan default route otomatis. NAT RouterBoard chain `srcnat` keluar `ether1` action `masquerade`.
 
-WinBox dari Windows ra isok akses MikroTik VM selama network device management isih ndok bridge internal Proxmox. Laptop Windows ndok LAN rumah, dudu ndok broadcast domain bridge internal iku, lan Windows ra duwe route IP ke segmen management `10.0.0.0/29`. Neighbors butuh sak broadcast domain, mode IP butuh route. Loro lorone mati ndok kondisi iku.
+WinBox dari Windows tidak dapat mengakses MikroTik VM selama perangkat jaringan management masih berada di bridge internal Proxmox. Laptop Windows berada di LAN rumah, bukan di broadcast domain bridge internal tersebut, dan Windows tidak memiliki route IP ke segmen management `10.0.0.0/29`. Neighbors membutuhkan satu broadcast domain, mode IP membutuhkan route. Keduanya terputus pada kondisi tersebut.
 
-Setting jembatan ndok PVE GUI:
+Pengaturan jembatan di PVE GUI:
 
-| VM | Device RouterOS | Bridge target | Fungsi |
+| VM | Perangkat RouterOS | Bridge target | Fungsi |
 |---|---|---|---|
-| VM100 | ether1, biasane net0 | `vmbr0` | WAN internet rumah, DHCP dari router rumah |
-| VM100 | ether2, biasane net1 | `vmbr0` | Server-Management `10.0.0.1/29`, akses WinBox |
-| VM110 | ether1, biasane net0 | `vmbr0` | Upstream management `10.0.0.3/29`, akses WinBox |
+| VM100 | ether1, biasanya net0 | `vmbr0` | WAN internet rumah, DHCP dari router rumah |
+| VM100 | ether2, biasanya net1 | `vmbr0` | Server-Management `10.0.0.1/29`, akses WinBox |
+| VM110 | ether1, biasanya net0 | `vmbr0` | Upstream management `10.0.0.3/29`, akses WinBox |
 | VM100 | ether3 | bridge existing, jangan diubah | LAN `192.168.15.0/24` |
 | VM110 | ether2 | bridge existing, jangan diubah | Transit ke CT200 `10.0.2.0/30` |
 
-Urutan ngerubah:
+Urutan perubahan:
 
-1. Shutdown VM110 lan VM100 dari PVE GUI.
-2. VM100 > Hardware > network device ether1, Edit, Bridge `vmbr0`, OK. Ulangi device ether2 RouterBoard, Bridge `vmbr0`, OK.
-3. VM110 > Hardware > network device ether1 CHR, Edit, Bridge `vmbr0`, OK.
+1. Shutdown VM110 dan VM100 dari PVE GUI.
+2. VM100 > Hardware > perangkat jaringan ether1, Edit, Bridge `vmbr0`, OK. Ulangi untuk perangkat ether2 RouterBoard, Bridge `vmbr0`, OK.
+3. VM110 > Hardware > perangkat jaringan ether1 CHR, Edit, Bridge `vmbr0`, OK.
 4. Start VM100, tunggu RouterOS booting, lalu Start VM110.
-5. IP RouterOS ga diubah. RouterBoard ether2 tetap `10.0.0.1/29`, CHR ether1 tetap `10.0.0.3/29`. Link management RouterBoard ke CHR tetap jalan mergo loro lorone pindah bareng ke `vmbr0`.
+5. IP RouterOS tidak diubah. RouterBoard ether2 tetap `10.0.0.1/29`, CHR ether1 tetap `10.0.0.3/29`. Link management RouterBoard ke CHR tetap jalan karena keduanya pindah bersama ke `vmbr0`.
 
-Sakwise bridge pindah, laptop Windows lan MikroTik VM podo ndok broadcast domain `vmbr0` sing nempel LAN rumah fisik. WinBox Neighbors nemu RouterOS dari MAC address lewat discovery broadcast LAN, dudu lewat routing IP.
+Setelah bridge pindah, laptop Windows dan MikroTik VM berada pada broadcast domain `vmbr0` yang menempel ke LAN rumah fisik. WinBox Neighbors menemukan RouterOS dari MAC address melalui discovery broadcast LAN, bukan melalui routing IP.
 
-1. Buka WinBox dari Windows, tab Neighbors, tunggu list muncul, klik RouterBoard, Connect, login password RouterOS VM100.
+1. Buka WinBox dari Windows, tab Neighbors, tunggu daftar muncul, klik RouterBoard, Connect, login password RouterOS VM100.
 2. RouterBoard: IP > DHCP Client > Add, Interface `ether1`, OK. Status harus `bound`, IP address `192.168.1.x/24`, gateway `192.168.1.1`.
-3. RouterBoard: IP > Firewall > NAT > Add, General Chain `srcnat`, Out. Interface `ether1`, tab Action `masquerade`, Apply, OK. Pastikan rule enabled lan posisinya ndok urutan atas.
-4. Connect CHR dari tab Neighbors, cek IP > Addresses ether1 `10.0.0.3/29`, IP > Routes default route gateway `10.0.0.1` status active.
+3. RouterBoard: IP > Firewall > NAT > Add, General Chain `srcnat`, Out. Interface `ether1`, tab Action `masquerade`, Apply, OK. Pastikan rule enabled dan posisinya di urutan atas.
+4. Connect CHR dari tab Neighbors, periksa IP > Addresses ether1 `10.0.0.3/29`, IP > Routes default route gateway `10.0.0.1` status active.
 
-Cek bridge ndok PVE shell:
+Periksa bridge di PVE shell:
 
 ```bash
 qm config 100 | grep net
 qm config 110 | grep net
 ```
 
-Hasil yang benar network device RouterBoard ether1 ether2 lan CHR ether1 bridge e `vmbr0`.
+Hasil yang benar perangkat jaringan RouterBoard ether1 ether2 dan CHR ether1 bridge-nya `vmbr0`.
 
-Verifikasi internet CT: dari CT mana saja jalan `apt update`, harus sukses narik index Debian lewat CT200, CHR, RouterBoard NAT, router rumah.
+Verifikasi internet CT: dari CT mana saja jalankan `apt update`, harus sukses menarik indeks Debian lewat CT200, CHR, RouterBoard NAT, router rumah.
 
-Nek Neighbors kosong: cek VM100 VM110 running, cek hasil `qm config` bridge e tenan `vmbr0`, cek device yang diedit bener ether2 RouterBoard karo ether1 CHR, ijini WinBox ndok Windows Firewall Private network, matikan WiFi client isolation ndok router rumah.
+Jika Neighbors kosong: periksa VM100 VM110 running, periksa hasil `qm config` bridge-nya benar `vmbr0`, periksa perangkat yang diedit benar ether2 RouterBoard dan ether1 CHR, izinkan WinBox di Windows Firewall Private network, matikan WiFi client isolation di router rumah.
 
 ## II. Proxmox Host
 
